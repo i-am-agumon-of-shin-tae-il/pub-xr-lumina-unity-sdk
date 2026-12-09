@@ -1,14 +1,16 @@
-using System;
-using System.Collections;
 using System.Collections.Generic;
+using System.Collections;
+using System;
 
-using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.XR;
+using UnityEngine;
 
+using XRLumina.Core.API;
 using XRLumina.Core.Contracts;
 using XRLumina.Unity.Capture;
 using XRLumina.Unity.Components.Client;
+using XRLumina.Unity.Configuration;
 using XRLumina.Unity.Contracts;
 
 using Wire = XRLumina.Core.Models;
@@ -26,12 +28,7 @@ namespace XRLumina.Unity.Components.Features
 
         public static XRLuminaInteractionController Instance { get; private set; }
 
-        [SerializeField] private int framesPerSecond = 5;
-        [SerializeField] private float joystickDeadzone = 0.5f;
-        [SerializeField] private LayerMask interactionLayerMask = ~0;
-        [SerializeField] private float interactionMaxDistance = 100f;
-        [SerializeField] private int heuristicCaptureWidth = 1280;
-        [SerializeField] private int heuristicCaptureHeight = 720;
+        [SerializeField] private XRLuminaInteractionSettings settings;
 
         private IXRLuminaHeuristicCapturePolicy _capturePolicy;
         private HeuristicCapture _heuristicScreenshotService;
@@ -51,29 +48,45 @@ namespace XRLumina.Unity.Components.Features
         }
 
         /// <summary>
-        /// 클라이언트 컴포넌트 연결과 측정 상태 이벤트 구독
+        /// 클라이언트가 할당한 참조로 수집 기능과 측정 상태 이벤트를 연결한다.
         /// </summary>
-        private void Start()
+        internal void Initialize(XRLuminaClientController client)
         {
-            var client = XRLuminaClientController.Instance;
-            _rig = client;
-            _client = client?.Client;
-            if (_client == null)
+            if (!isActiveAndEnabled)
             {
-                Debug.LogError("[XRLumina] Client service is unavailable.", this);
+                return;
+            }
+            _rig = client;
+            _client = client.Client;
+            if (!client.DesktopEnabled || _client == null)
+            {
+                enabled = false;
+                return;
+            }
+            if (settings == null)
+            {
+                Debug.LogError("[XRLumina] Interaction 컨트롤러의 Settings에 설정 어셋을 연결해 주세요.", this);
                 enabled = false;
                 return;
             }
 
+            if (_capturePolicy == null && settings.CaptureSettings != null)
+            {
+                var capture = settings.CaptureSettings;
+                _capturePolicy = new HeuristicCapturePolicy(
+                    capture.StationaryDurationSeconds, capture.StationaryMovementThreshold,
+                    capture.YawWindowSeconds, capture.YawRequiredReversals, capture.YawMinimumSwingDegrees,
+                    capture.InteractionWindowSeconds, capture.InteractionRequiredCount);
+            }
             _heuristicScreenshotService = new HeuristicCapture(
                 _client,
                 () => client.HeadCamera,
                 () => client.Head,
                 _capturePolicy,
-                interactionLayerMask,
-                interactionMaxDistance,
-                heuristicCaptureWidth,
-                heuristicCaptureHeight);
+                settings.InteractionLayerMask,
+                settings.InteractionMaxDistance,
+                settings.HeuristicCaptureWidth,
+                settings.HeuristicCaptureHeight);
             _rig.MeasurementStarted += StartFeature;
             _rig.MeasurementFinished += FinishFeature;
         }
@@ -100,7 +113,7 @@ namespace XRLumina.Unity.Components.Features
             _heuristicScreenshotService?.StartFeature();
             ResetInputState();
             RecordEvent(Wire.EventKind.Task);
-            _trackingCoroutine = StartCoroutine(TrackingLoop(Mathf.Max(1, framesPerSecond)));
+            _trackingCoroutine = StartCoroutine(TrackingLoop(Mathf.Max(1, settings.FramesPerSecond)));
         }
 
         /// <summary>
@@ -112,7 +125,7 @@ namespace XRLumina.Unity.Components.Features
             CaptureAndSendNavMesh();
             StopTracking();
             StartCoroutine(XRLuminaClientController.WaitForUpload(_client,
-                Wire.FlushGroup.Interaction, 1f / Mathf.Max(1, framesPerSecond), 60f, null));
+                Wire.FlushGroup.Interaction, 1f / Mathf.Max(1, settings.FramesPerSecond), 60f, null));
             if (_heuristicScreenshotService != null)
             {
                 StartCoroutine(_heuristicScreenshotService.FinishAndFlush(60f, null));
@@ -135,7 +148,7 @@ namespace XRLumina.Unity.Components.Features
         /// <summary>
         /// 지정 종류의 상호작용 이벤트 기록을 직접 실행
         /// </summary>
-        public void RecordInteractionEvent(XRLumina.Core.Models.EventKind type)
+        public void RecordInteractionEvent(Wire.EventKind type)
         {
             if (_client?.IsMeasuring != true)
             {
@@ -149,10 +162,10 @@ namespace XRLumina.Unity.Components.Features
         /// 대상 오브젝트와 Controller 입력을 포함한 상호작용 이벤트를 기록한다.
         /// </summary>
         public void RecordInteractionEvent(
-            XRLumina.Core.Models.EventKind type,
+            Wire.EventKind type,
             GameObject target,
-            XRLumina.Core.Models.ControllerInput controllerInput,
-            XRLumina.Core.Models.ControllerHand hand = XRLumina.Core.Models.ControllerHand.Unknown)
+            Wire.ControllerInput controllerInput,
+            Wire.ControllerHand hand = Wire.ControllerHand.Unknown)
         {
             if (_client?.IsMeasuring != true)
             {
@@ -204,7 +217,7 @@ namespace XRLumina.Unity.Components.Features
         /// </summary>
         private void RecordControllerInputs()
         {
-            if (!_client.IsMeasuring)
+            if (_client?.IsMeasuring != true)
             {
                 return;
             }
@@ -214,7 +227,7 @@ namespace XRLumina.Unity.Components.Features
             var controllerPressed = IsControllerPressed(left) || IsControllerPressed(right);
             if (controllerPressed && !_wasControllerPressed)
             {
-                RecordEvent(XRLumina.Core.Models.EventKind.Controller);
+                RecordEvent(Wire.EventKind.Controller);
             }
             _wasControllerPressed = controllerPressed;
 
@@ -225,7 +238,7 @@ namespace XRLumina.Unity.Components.Features
         /// <summary>
         /// 현재 머리 위치를 기준으로 지정 종류의 상호작용 이벤트를 기록한다.
         /// </summary>
-        internal void RecordEvent(XRLumina.Core.Models.EventKind type)
+        internal void RecordEvent(Wire.EventKind type)
         {
             var source = _rig != null ? _rig.Head : null;
             if (source == null)
@@ -246,10 +259,10 @@ namespace XRLumina.Unity.Components.Features
         private void UpdateJoystickEvent(InputDevice device, ref bool wasPushed)
         {
             var isPushed = device.TryGetFeatureValue(CommonUsages.primary2DAxis, out var axis)
-                && axis.magnitude > joystickDeadzone;
+                && axis.magnitude > settings.JoystickDeadzone;
             if (isPushed && !wasPushed)
             {
-                RecordEvent(XRLumina.Core.Models.EventKind.Gesture);
+                RecordEvent(Wire.EventKind.Gesture);
             }
             wasPushed = isPushed;
         }
@@ -295,9 +308,9 @@ namespace XRLumina.Unity.Components.Features
         /// <summary>
         /// 지정된 간격마다 머리와 몸의 위치·회전을 전송한다.
         /// </summary>
-        private IEnumerator TrackingLoop(int framesPerSecond)
+        private IEnumerator TrackingLoop(int samplingRate)
         {
-            var delay = new WaitForSeconds(1f / framesPerSecond);
+            var delay = new WaitForSeconds(1f / samplingRate);
             while (true)
             {
                 if (_client.IsMeasuring)
@@ -321,7 +334,7 @@ namespace XRLumina.Unity.Components.Features
                 return;
             }
 
-            XRLumina.Core.API.XRLuminaClient.RequireSubmitted(_client.SendTracking(new Wire.Tracking
+            XRLuminaClient.RequireSubmitted(_client.SendTracking(new Wire.Tracking
             {
                 Timestamp = timestamp, Head = ToPose(head), Body = ToPose(body),
             }));
@@ -338,7 +351,7 @@ namespace XRLumina.Unity.Components.Features
             Vector3 position,
             bool includeY = true)
         {
-            XRLumina.Core.API.XRLuminaClient.RequireSubmitted(_client.SendInteractionEvent(new Wire.InteractionEvent
+            XRLuminaClient.RequireSubmitted(_client.SendInteractionEvent(new Wire.InteractionEvent
             {
                 Type = type, OpName = operationName, Count = count, Timestamp = timestamp,
                 Position = ToVector(position), HasY = includeY,
@@ -365,7 +378,7 @@ namespace XRLumina.Unity.Components.Features
             {
                 triangles.Add(index);
             }
-            XRLumina.Core.API.XRLuminaClient.RequireSubmitted(_client.SendMesh(new Wire.Mesh { Vertices = points, Indices = triangles, }));
+            XRLuminaClient.RequireSubmitted(_client.SendMesh(new Wire.Mesh { Vertices = points, Indices = triangles, }));
         }
 
         /// <summary>

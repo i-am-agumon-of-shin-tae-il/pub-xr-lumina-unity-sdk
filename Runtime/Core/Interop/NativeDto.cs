@@ -11,6 +11,14 @@ namespace XRLumina.Core.Interop
     internal static class NativeDto
     {
         /// <summary>
+        /// 공용 코어의 미러링 설정 메모리 배치
+        /// </summary>
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct MirroringOptions
+        {
+            internal uint Enabled, Width, Height, FramesPerSecond, JpegQuality;
+        }
+        /// <summary>
         /// 공용 코어 생성 설정 전달
         /// </summary>
         [StructLayout(LayoutKind.Sequential)]

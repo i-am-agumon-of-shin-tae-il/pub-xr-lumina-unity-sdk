@@ -1,8 +1,12 @@
+using System;
 using System.Collections;
 
 using UnityEngine;
 
-using XRLumina.Unity.Components.Features;
+using XRLumina.Unity.Components.Client;
+
+using ControllerInput = XRLumina.Core.Models.ControllerInput;
+using EventKind = XRLumina.Core.Models.EventKind;
 
 namespace XRLumina.Sample.Components.Targets
 {
@@ -12,9 +16,10 @@ namespace XRLumina.Sample.Components.Targets
     [RequireComponent(typeof(Collider))]
     public sealed class XRLuminaSampleInteractionTarget : MonoBehaviour
     {
-        [SerializeField] private XRLumina.Core.Models.EventKind interactionType;
+        [SerializeField] private EventKind interactionType;
         [SerializeField] private Renderer targetRenderer;
         [SerializeField] private float feedbackDuration = 0.1f;
+        [SerializeField] private string eventLogUuid = "";
 
         private Coroutine _feedbackCoroutine;
         private Vector3 _baseScale;
@@ -32,6 +37,22 @@ namespace XRLumina.Sample.Components.Targets
                 targetRenderer = GetComponent<Renderer>();
             }
             _label = GetComponentInChildren<TextMesh>(true);
+        }
+
+        /// <summary>
+        /// SDK 연결과 이벤트 로그에 필요한 타깃 UUID를 확인한다.
+        /// </summary>
+        private void Start()
+        {
+            var client = XRLuminaClientController.Instance;
+            if (client == null)
+            {
+                Debug.LogWarning("[XRLumina.Sample] 씬의 XRLuminaClient 프리팹에 Client Options를 연결해 주세요.", this);
+            }
+            else if (client.EventLogEnabled && !Guid.TryParseExact(eventLogUuid?.Trim(), "D", out _))
+            {
+                Debug.LogWarning("[XRLumina.Sample] 이 타깃의 Event Log Uuid에 이벤트 UUID를 입력해 주세요.", this);
+            }
         }
 
         /// <summary>
@@ -62,20 +83,33 @@ namespace XRLumina.Sample.Components.Targets
         }
 
         /// <summary>
-        /// 설정된 종류의 SDK 인터랙션 이벤트를 기록하고 타깃을 점멸시킨다.
+        /// 타깃 상호작용과 이벤트 로그를 기록하고 시각 피드백을 표시한다.
         /// </summary>
         public void Interact()
         {
-            XRLuminaInteractionController.Instance?.RecordInteractionEvent(
+            XRLuminaClientController.Instance?.RecordInteractionEvent(
                 interactionType,
                 gameObject,
-                XRLumina.Core.Models.ControllerInput.Interact);
+                ControllerInput.Interact);
+            RecordEventLog();
             if (_feedbackCoroutine != null)
             {
                 StopCoroutine(_feedbackCoroutine);
             }
             transform.localScale = _baseScale;
             _feedbackCoroutine = StartCoroutine(ShowFeedback());
+        }
+
+        /// <summary>
+        /// 타깃에 설정한 이벤트 UUID로 증가량 1을 기록한다.
+        /// </summary>
+        private void RecordEventLog()
+        {
+            var client = XRLuminaClientController.Instance;
+            if (client != null && client.EventLogEnabled)
+            {
+                client.EventLog(eventLogUuid, 1);
+            }
         }
 
         /// <summary>

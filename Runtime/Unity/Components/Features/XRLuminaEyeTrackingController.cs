@@ -1,11 +1,15 @@
-using System;
-using System.Collections;
 using System.Collections.Generic;
+using System.Collections;
+using System;
 
+using UnityEngine.Rendering;
 using UnityEngine;
 
+using XRLumina.Core.API;
 using XRLumina.Core.Contracts;
 using XRLumina.Unity.Components.Client;
+using XRLumina.Unity.Capture;
+using XRLumina.Unity.Configuration;
 using XRLumina.Unity.Contracts;
 using XRLumina.Unity.Models;
 
@@ -29,17 +33,12 @@ namespace XRLumina.Unity.Components.Features
         private Vector3 _panoramaPosition;
         private TimedGazeFrame? _segmentStartSample;
 
-        [SerializeField] private LayerMask gazeLayerMask = ~0;
-        [SerializeField] private float maxDistance = 100f;
-        [SerializeField] private int framesPerSecond = 5;
-        [SerializeField] private int panoramaWidth = 2048;
-        [SerializeField] private int panoramaHeight = 1024;
-        [SerializeField] private int panoramaCubemapSize = 512;
+        [SerializeField] private XRLuminaEyeTrackingSettings settings;
 
         /// <summary>
         /// 시선 수집에 사용하는 초당 프레임 수 조회
         /// </summary>
-        public int FramesPerSecond => framesPerSecond;
+        public int FramesPerSecond => settings != null ? settings.FramesPerSecond : 0;
 
         private XRLuminaClientController _rig;
         private bool _warnedMissingMovementSource;
@@ -48,19 +47,34 @@ namespace XRLumina.Unity.Components.Features
         private Coroutine _recordingCoroutine;
 
         /// <summary>
-        /// 클라이언트 컴포넌트 연결과 측정 상태 이벤트 구독
+        /// 클라이언트가 할당한 참조로 수집 기능과 측정 상태 이벤트를 연결한다.
         /// </summary>
-        private void Start()
+        internal void Initialize(XRLuminaClientController client)
         {
-            _rig = XRLuminaClientController.Instance;
-            _client = _rig?.Client;
-            if (_client == null)
+            if (!isActiveAndEnabled)
             {
-                Debug.LogError("[XRLumina] Client service is unavailable.", this);
+                return;
+            }
+            _rig = client;
+            _client = client.Client;
+            if (!client.DesktopEnabled || _client == null)
+            {
+                enabled = false;
+                return;
+            }
+            if (settings == null)
+            {
+                Debug.LogError("[XRLumina] EyeTracking 컨트롤러의 Settings에 설정 어셋을 연결해 주세요.", this);
                 enabled = false;
                 return;
             }
 
+            if (_capturePolicy == null && settings.CaptureSettings != null)
+            {
+                var capture = settings.CaptureSettings;
+                _capturePolicy = new GazeCapturePolicy(capture.GazeStationaryDurationMs,
+                    capture.GazeMovementThresholdMeters, settings.FramesPerSecond);
+            }
             _rig.MeasurementStarted += StartFeature;
             _rig.MeasurementFinished += FinishFeature;
         }
@@ -159,7 +173,7 @@ namespace XRLumina.Unity.Components.Features
         /// </summary>
         internal IEnumerator RecordingLoop()
         {
-            var delay = new WaitForSeconds(1f / Mathf.Max(1, framesPerSecond));
+            var delay = new WaitForSeconds(1f / Mathf.Max(1, settings.FramesPerSecond));
             while (true)
             {
                 var camera = ResolveCamera();
@@ -240,7 +254,7 @@ namespace XRLumina.Unity.Components.Features
 
             var panoramaPosition = startSample.Value.Position;
             var forward = GetLevelRotation(startSample.Value.Rotation) * Vector3.forward;
-            var width = Mathf.Max(1, panoramaWidth);
+            var width = Mathf.Max(1, settings.PanoramaWidth);
             var yaw = Mathf.Atan2(forward.x, forward.z);
             var shiftPixels = Mathf.RoundToInt(yaw / (2f * Mathf.PI) * width);
             var panoramaRotation = Quaternion.Euler(0f, shiftPixels * 360f / width, 0f);
@@ -338,16 +352,16 @@ namespace XRLumina.Unity.Components.Features
                 return null;
             }
 
-            var cubemapSize = Mathf.Max(1, panoramaCubemapSize);
-            var width = Mathf.Max(1, panoramaWidth);
-            var height = Mathf.Max(1, panoramaHeight);
+            var cubemapSize = Mathf.Max(1, settings.PanoramaCubemapSize);
+            var width = Mathf.Max(1, settings.PanoramaWidth);
+            var height = Mathf.Max(1, settings.PanoramaHeight);
             var cubemap = new RenderTexture(
                 cubemapSize,
                 cubemapSize,
                 24,
                 RenderTextureFormat.ARGB32)
             {
-                dimension = UnityEngine.Rendering.TextureDimension.Cube,
+                dimension = TextureDimension.Cube,
             };
             var panorama = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32);
             var texture = new Texture2D(width, height, TextureFormat.RGB24, false);
@@ -387,10 +401,10 @@ namespace XRLumina.Unity.Components.Features
                 RenderTexture.active = previousActive;
                 cubemap.Release();
                 panorama.Release();
-                UnityEngine.Object.Destroy(cubemap);
-                UnityEngine.Object.Destroy(panorama);
-                UnityEngine.Object.Destroy(texture);
-                UnityEngine.Object.Destroy(captureObject);
+                Destroy(cubemap);
+                Destroy(panorama);
+                Destroy(texture);
+                Destroy(captureObject);
             }
         }
 
@@ -448,10 +462,10 @@ namespace XRLumina.Unity.Components.Features
                 origin,
                 direction,
                 out var hit,
-                maxDistance,
-                gazeLayerMask)
+                settings.MaxDistance,
+                settings.GazeLayerMask)
                 ? hit.point
-                : origin + direction * maxDistance;
+                : origin + direction * settings.MaxDistance;
 
             return new GazeSampleFrame(frame, time, new[] { hitPosition });
         }
@@ -505,7 +519,7 @@ namespace XRLumina.Unity.Components.Features
                 }
                 items.Add(new Wire.GazeFrame { Frame = frame.Frame, Time = frame.Time, Points = points, });
             }
-            XRLumina.Core.API.XRLuminaClient.RequireSubmitted(_client.SendGaze(new Wire.Gaze { Name = fileName, Items = items, }));
+            XRLuminaClient.RequireSubmitted(_client.SendGaze(new Wire.Gaze { Name = fileName, Items = items, }));
         }
 
         /// <summary>
@@ -515,7 +529,7 @@ namespace XRLumina.Unity.Components.Features
         {
             if (bytes != null)
             {
-                XRLumina.Core.API.XRLuminaClient.RequireSubmitted(_client.SendCapture(fileName, bytes));
+                XRLuminaClient.RequireSubmitted(_client.SendCapture(fileName, bytes));
             }
         }
 
@@ -524,7 +538,7 @@ namespace XRLumina.Unity.Components.Features
         /// </summary>
         private void SendCameraPose(string fileName, Vector3 position, Quaternion rotation)
         {
-            XRLumina.Core.API.XRLuminaClient.RequireSubmitted(_client.SendCameraPose(new Wire.CameraPose
+            XRLuminaClient.RequireSubmitted(_client.SendCameraPose(new Wire.CameraPose
             {
                 Name = fileName,
                 Position = new Wire.Vector3 { X = position.x, Y = position.y, Z = position.z, },

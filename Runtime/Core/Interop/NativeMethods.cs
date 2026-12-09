@@ -20,7 +20,7 @@ namespace XRLumina.Core.Interop
         internal const int RequestIdCapacity = 128;
         private const int Success = 0;
         private const int Error = 1;
-#if UNITY_IOS && !UNITY_EDITOR
+#if (UNITY_IOS || UNITY_VISIONOS) && !UNITY_EDITOR
         private const string Library = "__Internal";
 #elif UNITY_ANDROID && !UNITY_EDITOR
         private const string Library = "xrlumina_core_android_arm64";
@@ -107,6 +107,18 @@ namespace XRLumina.Core.Interop
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "xrl_send_mesh")]
         internal static extern int SendMesh(IntPtr client, [In] Vector3[] vertices, UIntPtr count, [In] int[] indices, UIntPtr indexCount);
         /// <summary>
+        /// UTF-8 맵 식별자와 이름 및 지형 배열을 등록한다.
+        /// </summary>
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "xrl_set_map_ready")]
+        internal static extern int SetMapReady(IntPtr client, [MarshalAs(UnmanagedType.LPUTF8Str)] string mapId,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string mapName, [In] Vector3[] vertices, UIntPtr count,
+            [In] int[] indices, UIntPtr indexCount);
+        /// <summary>
+        /// 맵 전환 시작을 공용 코어에 알린다.
+        /// </summary>
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "xrl_begin_map_transition")]
+        internal static extern int BeginMapTransition(IntPtr client);
+        /// <summary>
         /// 프레임별 시선 좌표 전송
         /// </summary>
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "xrl_send_gaze")]
@@ -116,6 +128,27 @@ namespace XRLumina.Core.Interop
         /// </summary>
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "xrl_send_camera_pose")]
         internal static extern int SendCameraPose(IntPtr client, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, Vector3 position, Quaternion rotation);
+        /// <summary>
+        /// 공용 코어의 미러링 설정 적용
+        /// </summary>
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "xrl_mirror_configure")]
+        internal static extern int ConfigureMirroring(IntPtr client, ref NativeDto.MirroringOptions options);
+        /// <summary>
+        /// 현재 GPU 캡처 요청 조회
+        /// </summary>
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "xrl_mirror_poll")]
+        internal static extern int PollMirrorCapture(IntPtr client, out MirrorCapture capture);
+        /// <summary>
+        /// 원본 픽셀을 호출 반환 전 코어로 복사
+        /// </summary>
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "xrl_mirror_submit")]
+        internal static extern int SubmitMirrorPixels(IntPtr client, ulong captureId, [In] byte[] pixels,
+            UIntPtr size, UIntPtr rowStride, uint format, uint bottomUp);
+        /// <summary>
+        /// 실패하거나 해제된 GPU 요청 취소
+        /// </summary>
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "xrl_mirror_cancel")]
+        internal static extern int CancelMirrorCapture(IntPtr client, ulong captureId);
         /// <summary>
         /// 인코딩된 미러링 이미지 전송
         /// </summary>

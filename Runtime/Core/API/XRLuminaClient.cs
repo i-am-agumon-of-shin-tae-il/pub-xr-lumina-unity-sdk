@@ -2,6 +2,7 @@ using System;
 
 using XRLumina.Core.Contracts;
 using XRLumina.Core.Interop;
+using XRLumina.Unity.Configuration;
 
 namespace XRLumina.Core.API
 {
@@ -13,7 +14,7 @@ namespace XRLumina.Core.API
         /// <summary>
         /// 생성 스레드에서 사용할 트리거와 콜백 연결 생성
         /// </summary>
-        public static IXRLuminaTriggers Create(XRLuminaClientOptions options, IXRLuminaCallbacks callbacks)
+        public static IXRLuminaTriggers Create(XRLuminaClientOptionsAsset options, IXRLuminaCallbacks callbacks)
         {
             return new NativeCoreBridge(options, callbacks);
         }

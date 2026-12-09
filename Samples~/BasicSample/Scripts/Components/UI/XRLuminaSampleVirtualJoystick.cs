@@ -1,5 +1,6 @@
-using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using UnityEngine;
 
 namespace XRLumina.Sample.Components.UI
 {
@@ -7,7 +8,7 @@ namespace XRLumina.Sample.Components.UI
     /// 각 손가락을 독립적으로 추적하고 원형 패드의 아날로그 입력을 제공한다.
     /// </summary>
     [RequireComponent(typeof(CanvasRenderer))]
-    public sealed class XRLuminaSampleVirtualJoystick : UnityEngine.UI.Graphic,
+    public sealed class XRLuminaSampleVirtualJoystick : Graphic,
         IPointerDownHandler, IDragHandler, IPointerUpHandler
     {
         private const float Deadzone = 0.12f;
@@ -99,7 +100,7 @@ namespace XRLumina.Sample.Components.UI
         /// <summary>
         /// 별도 이미지 자산 없이 반투명 원형 받침과 손잡이를 그린다.
         /// </summary>
-        protected override void OnPopulateMesh(UnityEngine.UI.VertexHelper vertices)
+        protected override void OnPopulateMesh(VertexHelper vertices)
         {
             vertices.Clear();
             Vector2 center = rectTransform.rect.center;
@@ -113,7 +114,7 @@ namespace XRLumina.Sample.Components.UI
         /// <summary>
         /// 중심점과 외곽 삼각형으로 조이패드의 원형 그래픽을 구성한다.
         /// </summary>
-        private static void AddCircle(UnityEngine.UI.VertexHelper vertices, Vector2 center, float radius, Color tint)
+        private static void AddCircle(VertexHelper vertices, Vector2 center, float radius, Color tint)
         {
             int first = vertices.currentVertCount;
             vertices.AddVert(center, tint, Vector2.zero);

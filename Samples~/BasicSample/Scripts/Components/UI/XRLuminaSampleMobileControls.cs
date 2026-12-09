@@ -1,6 +1,9 @@
-using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+using UnityEngine;
+
+using Action = System.Action;
 
 namespace XRLumina.Sample.Components.UI
 {
@@ -15,8 +18,8 @@ namespace XRLumina.Sample.Components.UI
         [SerializeField] private RectTransform _safeArea;
         [SerializeField] private XRLuminaSampleVirtualJoystick _moveStick;
         [SerializeField] private XRLuminaSampleVirtualJoystick _lookStick;
-        [SerializeField] private UnityEngine.UI.Button _interactButton;
-        private System.Action _interaction;
+        [SerializeField] private Button _interactButton;
+        private Action _interaction;
         private Rect _lastSafeArea;
         private Vector2Int _lastScreenSize;
 
@@ -37,12 +40,12 @@ namespace XRLumina.Sample.Components.UI
             }
             _ownsCanvas = true;
             _canvasObject = new GameObject("MobileControls", typeof(RectTransform), typeof(Canvas),
-                typeof(UnityEngine.UI.CanvasScaler), typeof(UnityEngine.UI.GraphicRaycaster));
+                typeof(CanvasScaler), typeof(GraphicRaycaster));
             Canvas canvas = _canvasObject.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 100;
-            UnityEngine.UI.CanvasScaler scaler = _canvasObject.GetComponent<UnityEngine.UI.CanvasScaler>();
-            scaler.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            CanvasScaler scaler = _canvasObject.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1280f, 720f);
             scaler.matchWidthOrHeight = 0.5f;
 
@@ -63,7 +66,7 @@ namespace XRLumina.Sample.Components.UI
             if (_interactButton == null)
             {
                 GameObject buttonObject = new GameObject("InteractButton", typeof(RectTransform), typeof(CanvasRenderer),
-                    typeof(XRLuminaSampleInteractionGraphic), typeof(UnityEngine.UI.Button));
+                    typeof(XRLuminaSampleInteractionGraphic), typeof(Button));
                 RectTransform rect = buttonObject.GetComponent<RectTransform>();
                 rect.SetParent(_safeArea, false);
                 rect.anchorMin = new Vector2(0.5f, 0f);
@@ -71,11 +74,11 @@ namespace XRLumina.Sample.Components.UI
                 rect.pivot = new Vector2(0.5f, 0f);
                 rect.anchoredPosition = new Vector2(0f, 40f);
                 rect.sizeDelta = new Vector2(96f, 96f);
-                _interactButton = buttonObject.GetComponent<UnityEngine.UI.Button>();
+                _interactButton = buttonObject.GetComponent<Button>();
                 _interactButton.targetGraphic = buttonObject.GetComponent<XRLuminaSampleInteractionGraphic>();
             }
-            UnityEngine.UI.Navigation navigation = _interactButton.navigation;
-            navigation.mode = UnityEngine.UI.Navigation.Mode.None;
+            Navigation navigation = _interactButton.navigation;
+            navigation.mode = Navigation.Mode.None;
             _interactButton.navigation = navigation;
             _interactButton.onClick.AddListener(InvokeInteraction);
         }
@@ -83,7 +86,7 @@ namespace XRLumina.Sample.Components.UI
         /// <summary>
         /// 플레이어의 기존 화면 중앙 타깃 실행 기능을 클릭 버튼에 연결한다.
         /// </summary>
-        public void SetInteractionHandler(System.Action interaction)
+        public void SetInteractionHandler(Action interaction)
         {
             _interaction = interaction;
         }

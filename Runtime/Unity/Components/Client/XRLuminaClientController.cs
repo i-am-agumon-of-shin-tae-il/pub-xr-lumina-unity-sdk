@@ -6,12 +6,15 @@ using UnityEngine;
 using XRLumina.Core.API;
 using XRLumina.Core.Contracts;
 using XRLumina.Core.Models;
+using XRLumina.Unity.Components.Features;
+using XRLumina.Unity.Configuration;
 
 namespace XRLumina.Unity.Components.Client
 {
     /// <summary>
     /// Unity 생명주기와 공용 코어 연결 관리
     /// </summary>
+    [DefaultExecutionOrder(-10000)]
     public sealed class XRLuminaClientController : MonoBehaviour, IXRLuminaCallbacks
     {
         public static XRLuminaClientController Instance { get; private set; }
@@ -26,16 +29,20 @@ namespace XRLumina.Unity.Components.Client
 
         [SerializeField] private Transform head;
         [SerializeField] private Transform body;
-        [SerializeField] private int retryDelayMs = 1500;
-        [SerializeField] private bool usbEnabled = true;
-        [SerializeField] private int usbPort = 10000;
+        [SerializeField] private XRLuminaClientOptionsAsset clientOptions;
+        [SerializeField] private XRLuminaMirroringController mirroring;
+        [SerializeField] private XRLuminaInteractionController interaction;
+        [SerializeField] private XRLuminaEyeTrackingController eyeTracking;
+        [SerializeField] private XRLuminaEventLogController eventLog;
+        private XRLuminaClientOptionsAsset _options;
 #if UNITY_ANDROID && !UNITY_EDITOR
         private AndroidJavaObject _usbBridge;
 #endif
 
-        private readonly string _host = "";
-        private readonly int _port = 9999;
-        private readonly int _discoveryPort = 9998;
+        public bool DesktopEnabled => _options != null && _options.DesktopEnabled;
+        public bool EventLogEnabled => eventLog != null && eventLog.LogEnabled;
+        public bool IsEventLogReady => eventLog?.IsReady ?? false;
+
         private IXRLuminaTriggers _client;
 
         public Transform Head => head;
@@ -58,19 +65,40 @@ namespace XRLumina.Unity.Components.Client
                 return;
             }
 
+            if (clientOptions == null)
+            {
+                Debug.LogError("[XRLumina] 이 컴포넌트의 Client Options에 옵션 어셋을 연결해 주세요.", this);
+                enabled = false;
+                return;
+            }
+
             Instance = this;
 
             DontDestroyOnLoad(gameObject);
 
-            _client = XRLuminaClient.Create(new XRLuminaClientOptions
+            _options = Instantiate(clientOptions);
+            _options.hideFlags = HideFlags.DontSave;
+            _options.ClientId = SystemInfo.deviceUniqueIdentifier;
+            _options.Model = SystemInfo.deviceModel;
+            _options.Name = SystemInfo.deviceName;
+            if (_options.DesktopEnabled)
             {
-                ClientId = SystemInfo.deviceUniqueIdentifier,
-                Model = SystemInfo.deviceModel,
-                Name = SystemInfo.deviceName,
-                Host = _host, Port = _port, DiscoveryPort = _discoveryPort,
-                RetryDelayMs = retryDelayMs,
-                UsbEnabled = usbEnabled, UsbPort = usbPort,
-            }, this);
+                if (_options.TryValidateDesktop(out var error))
+                {
+                    try
+                    {
+                        _client = XRLuminaClient.Create(_options, this);
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.LogError($"[XRLumina] 데스크톱 연결 초기화 실패: {exception.Message}", this);
+                    }
+                }
+                else
+                {
+                    Debug.LogError($"[XRLumina] {error}", clientOptions);
+                }
+            }
         }
 
         /// <summary>
@@ -78,17 +106,20 @@ namespace XRLumina.Unity.Components.Client
         /// </summary>
         private IEnumerator Start()
         {
+            mirroring?.Initialize(this);
+            interaction?.Initialize(this);
+            eyeTracking?.Initialize(this);
             yield return null;
             _client?.Start();
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (usbEnabled)
+            if (_client != null && _options.UsbEnabled)
             {
                 try
                 {
                     using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
                     using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
                     {
-                        _usbBridge = new AndroidJavaObject("com.ninefive.xrlumina.UsbAccessoryBridge", activity, usbPort);
+                        _usbBridge = new AndroidJavaObject("com.ninefive.xrlumina.UsbAccessoryBridge", activity, _options.UsbPort);
                         _usbBridge.Call("start");
                     }
                 }
@@ -106,6 +137,63 @@ namespace XRLumina.Unity.Components.Client
         private void Update()
         {
             _client?.Tick(Time.unscaledDeltaTime);
+        }
+
+        /// <summary>
+        /// 맵을 떠나기 직전에 공간 기록의 방문 구간을 닫는다.
+        /// </summary>
+        public bool BeginMapTransition()
+        {
+            return _client?.BeginMapTransition() ?? false;
+        }
+
+        /// <summary>
+        /// 맵이 열리고 좌표와 이동 영역이 준비되면 방문 후보를 등록한다.
+        /// </summary>
+        public bool SetMapReady(string mapId, string mapName, UnityEngine.Vector3[] vertices, int[] indices)
+        {
+            if (_client == null || string.IsNullOrWhiteSpace(mapId) || vertices == null || indices == null)
+            {
+                return false;
+            }
+            var mesh = new XRLumina.Core.Models.Mesh();
+            foreach (var point in vertices)
+            {
+                mesh.Vertices.Add(new XRLumina.Core.Models.Vector3 { X = point.x, Y = point.y, Z = point.z });
+            }
+            mesh.Indices.AddRange(indices);
+            return _client.SetMapReady(mapId, mapName, mesh);
+        }
+
+        /// <summary>
+        /// 할당된 이벤트 로그 컨트롤러에 기록을 전달한다.
+        /// </summary>
+        public bool EventLog(string eventUuid, long increment = 1)
+        {
+            if (eventLog == null)
+            {
+                Debug.LogWarning("[XRLumina.EventLog] 클라이언트의 Event Log 필드에 이벤트 로그 컨트롤러를 연결해 주세요.", this);
+                return false;
+            }
+            return eventLog.EventLog(eventUuid, increment);
+        }
+
+        /// <summary>
+        /// 대상의 상호작용을 SDK의 기록 컴포넌트에 전달한다.
+        /// </summary>
+        public void RecordInteractionEvent(EventKind kind, GameObject target, ControllerInput input,
+            ControllerHand hand = ControllerHand.Unknown)
+        {
+            if (!DesktopEnabled)
+            {
+                return;
+            }
+            if (interaction == null)
+            {
+                Debug.LogWarning("[XRLumina] 클라이언트의 Interaction 필드에 상호작용 컨트롤러를 연결해 주세요.", this);
+                return;
+            }
+            interaction.RecordInteractionEvent(kind, target, input, hand);
         }
 
         /// <summary>
@@ -227,6 +315,11 @@ namespace XRLumina.Unity.Components.Client
             if (Instance == this)
             {
                 Instance = null;
+            }
+            if (_options != null)
+            {
+                Destroy(_options);
+                _options = null;
             }
             if (_client == null)
             {

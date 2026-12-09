@@ -13,7 +13,7 @@ GameObject:
   - component: {fileID: 11400001}
   - component: {fileID: 11400002}
   - component: {fileID: 11400003}
-  - component: {fileID: 11400004}
+  - component: {fileID: 11400005}
   m_Layer: 0
   m_Name: XRLuminaClient
   m_TagString: Untagged
@@ -50,9 +50,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: XRLumina.Runtime::XRLumina.Unity.Components.Client.XRLuminaClientController
   head: {fileID: 0}
   body: {fileID: 0}
-  retryDelayMs: 1500
-  usbEnabled: 1
-  usbPort: 10000
+  clientOptions: {fileID: 11400000, guid: 01df56b56767451d8a1527874b37d4d5, type: 2}
+  mirroring: {fileID: 11400001}
+  interaction: {fileID: 11400002}
+  eyeTracking: {fileID: 11400003}
+  eventLog: {fileID: 11400005}
 --- !u!114 &11400001
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -65,11 +67,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3fc8af8efae349829879f266f3dcbe40, type: 3}
   m_Name: 
   m_EditorClassIdentifier: XRLumina.Runtime::XRLumina.Unity.Components.Features.XRLuminaMirroringController
-  streamEnabled: 1
-  width: 640
-  height: 480
-  framesPerSecond: 20
-  jpegQuality: 50
+  settings: {fileID: 11400000, guid: f6135ba2249345a6869fb55fcbe7023a, type: 2}
 --- !u!114 &11400002
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -82,8 +80,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c2ee65a39ca24708a9ea45d0890795ac, type: 3}
   m_Name: 
   m_EditorClassIdentifier: XRLumina.Runtime::XRLumina.Unity.Components.Features.XRLuminaInteractionController
-  framesPerSecond: 5
-  joystickDeadzone: 0.5
+  settings: {fileID: 11400000, guid: 8fa31a181fd04eb392c58619267b0ee3, type: 2}
 --- !u!114 &11400003
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -96,12 +93,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d63ba6c3dbcc49da9c25788653890a43, type: 3}
   m_Name: 
   m_EditorClassIdentifier: XRLumina.Runtime::XRLumina.Unity.Components.Features.XRLuminaEyeTrackingController
-  gazeLayerMask:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  maxDistance: 100
-  framesPerSecond: 5
---- !u!114 &11400004
+  settings: {fileID: 11400000, guid: 2282e59159484a33a9dd616a8c38279d, type: 2}
+--- !u!114 &11400005
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -110,17 +103,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 100000}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 44dcd574e81344beb5c350369fee5a52, type: 3}
+  m_Script: {fileID: 11500000, guid: 590b1708ada0400c809d63313947dd22, type: 3}
   m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::XRLumina.Sample.Components.Features.XRLuminaSampleCaptureSettings
-  interaction: {fileID: 11400002}
-  eyeTracking: {fileID: 11400003}
-  stationaryDurationSeconds: 3
-  stationaryMovementThreshold: 0.15
-  yawWindowSeconds: 5
-  yawRequiredReversals: 3
-  yawMinimumSwingDegrees: 30
-  interactionWindowSeconds: 5
-  interactionRequiredCount: 3
-  gazeStationaryDurationMs: 1000
-  gazeMovementThresholdMeters: 0.05
+  m_EditorClassIdentifier: XRLumina.Runtime::XRLumina.Unity.Components.Features.XRLuminaEventLogController
+  settings: {fileID: 11400000, guid: 4e0d9c7c954948718fc77f462648481e, type: 2}

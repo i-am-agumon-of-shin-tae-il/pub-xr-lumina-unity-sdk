@@ -1,164 +1,169 @@
 using System.Collections;
 
-using Unity.Collections;
 using UnityEngine;
-using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 
 using XRLumina.Core.Contracts;
+using XRLumina.Core.Models;
 using XRLumina.Unity.Components.Client;
+using XRLumina.Unity.Configuration;
 
 namespace XRLumina.Unity.Components.Features
 {
     /// <summary>
-    /// 클라이언트 카메라 미러링
+    /// 엔진 프레임 종료 시 코어가 요청한 카메라 픽셀을 제공
     /// </summary>
     public sealed class XRLuminaMirroringController : MonoBehaviour
     {
-        private RenderTexture _renderTexture;
-        private int _bufferWidth;
-        private int _bufferHeight;
-        private bool _readbackPending;
-        private bool _isStreaming;
-        private int _streamGeneration;
-
-        [SerializeField] private bool streamEnabled = true;
-        [SerializeField] private int width = 640;
-        [SerializeField] private int height = 480;
-        [SerializeField] private int framesPerSecond = 20;
-        [SerializeField, Range(1, 100)] private int jpegQuality = 50;
+        [SerializeField] private XRLuminaMirroringSettings settings;
 
         private XRLuminaClientController _rig;
         private IXRLuminaTriggers _client;
-        private Coroutine _streamCoroutine;
+        private Coroutine _captureCoroutine;
+        private RenderTexture _renderTexture;
+        private byte[] _pixels;
+        private bool _readbackPending;
+        private ulong _captureId;
+        private int _resourceGeneration;
 
         /// <summary>
-        /// 클라이언트 컴포넌트 연결과 미러링 상태 이벤트 구독
+        /// 클라이언트 참조와 캡처 설정을 연결한다.
         /// </summary>
-        private void Start()
+        internal void Initialize(XRLuminaClientController client)
         {
-            var client = XRLuminaClientController.Instance;
             _rig = client;
-            _client = client?.Client;
-            if (_client == null)
+            _client = client.Client;
+            if (!client.DesktopEnabled || _client == null)
             {
-                Debug.LogError("[XRLumina] Client service is unavailable.", this);
                 enabled = false;
                 return;
             }
-
-            _rig.SessionAccepted += StartStreaming;
-            _rig.MeasurementStarted += StartStreaming;
-            _rig.MeasurementFinished += StopStreaming;
-            _rig.Disconnected += StopStreaming;
+            if (settings == null)
+            {
+                Debug.LogError("[XRLumina] Mirroring 컨트롤러의 Settings에 설정 어셋을 연결해 주세요.", this);
+                enabled = false;
+                return;
+            }
+            if (isActiveAndEnabled)
+            {
+                OnEnable();
+            }
         }
 
         /// <summary>
-        /// 미러링 스트림 시작을 직접 실행
+        /// 활성화된 캡처 어댑터의 설정과 프레임 종료 호출을 연결한다.
         /// </summary>
-        private void StartStreaming()
+        private void OnEnable()
         {
-            if (_streamCoroutine != null || !BeginStreaming())
+            if (!HasClient() || settings == null || _captureCoroutine != null)
             {
                 return;
             }
-            _streamCoroutine = StartCoroutine(StreamLoop());
+            Configure(true);
+            _captureCoroutine = StartCoroutine(CaptureLoop());
         }
 
         /// <summary>
-        /// 미러링 스트림 종료를 직접 실행
+        /// 비활성화 시 코어 요청과 엔진 렌더링 자원을 정리한다.
         /// </summary>
-        private void StopStreaming()
+        private void OnDisable()
         {
-            if (_streamCoroutine != null)
+            if (_captureCoroutine != null)
             {
-                StopCoroutine(_streamCoroutine);
-                _streamCoroutine = null;
+                StopCoroutine(_captureCoroutine);
+                _captureCoroutine = null;
             }
-            EndStreaming();
-        }
-
-        /// <summary>
-        /// 컴포넌트 종료 시 이벤트 구독과 수집 자원 정리
-        /// </summary>
-        private void OnDestroy()
-        {
-            if (_rig != null)
+            if (HasClient())
             {
-                _rig.SessionAccepted -= StartStreaming;
-                _rig.MeasurementStarted -= StartStreaming;
-                _rig.MeasurementFinished -= StopStreaming;
-                _rig.Disconnected -= StopStreaming;
+                _client.CancelMirrorCapture(_captureId);
+                Configure(false);
             }
-            StopStreaming();
-        }
-
-        /// <summary>
-        /// 프레임 생산을 시작한다. 이미 실행 중이면 중복 시작하지 않는다.
-        /// </summary>
-        private bool BeginStreaming()
-        {
-            if (!streamEnabled || _isStreaming)
-            {
-                return false;
-            }
-            _streamGeneration++;
-            _isStreaming = true;
-            return true;
-        }
-
-        /// <summary>
-        /// 프레임 생산을 중단하고 캡처 버퍼를 해제한다.
-        /// </summary>
-        private void EndStreaming()
-        {
-            _streamGeneration++;
-            _isStreaming = false;
+            ++_resourceGeneration;
+            _captureId = 0;
             ReleaseBuffers();
-            _readbackPending = false;
         }
 
         /// <summary>
-        /// 설정된 주기에 맞춰 매 프레임 캡처를 요청한다.
+        /// 프레임 종료마다 코어의 GPU 캡처 요청을 확인한다.
         /// </summary>
-        internal IEnumerator StreamLoop()
+        private IEnumerator CaptureLoop()
         {
-            var delay = new WaitForSeconds(1f / Mathf.Max(1, framesPerSecond));
+            var endOfFrame = new WaitForEndOfFrame();
             while (true)
             {
-                yield return new WaitForEndOfFrame();
+                yield return endOfFrame;
                 CaptureFrame();
-                yield return delay;
             }
         }
 
         /// <summary>
-        /// 메인 스레드를 대기시키지 않고 GPU에서 프레임을 비동기로 읽는다.
+        /// 엔진 설정을 코어에 전달하며 스트림 시작과 주기는 코어에 맡긴다.
+        /// </summary>
+        private void Configure(bool available)
+        {
+            _client.ConfigureMirroring(new MirroringOptions
+            {
+                Enabled = available && settings != null && settings.StreamEnabled,
+                Width = settings != null ? settings.Width : 640,
+                Height = settings != null ? settings.Height : 480,
+                FramesPerSecond = settings != null ? settings.FramesPerSecond : 20,
+                JpegQuality = settings != null ? settings.JpegQuality : 50,
+            });
+        }
+
+        /// <summary>
+        /// 코어의 현재 요청으로 카메라를 렌더링하고 GPU 읽기를 예약한다.
         /// </summary>
         private void CaptureFrame()
         {
-            var camera = ResolveCamera();
-            if (!_isStreaming || camera == null || _client == null || _readbackPending)
+            if (!HasClient())
             {
                 return;
             }
-
-            var targetWidth = Mathf.Max(1, width);
-            var targetHeight = Mathf.Max(1, height);
-            EnsureBuffers(targetWidth, targetHeight);
+            Configure(true);
+            if (!_client.PollMirrorCapture(out var capture))
+            {
+                InvalidateReadback();
+                if (capture.Width == 0)
+                {
+                    ReleaseBuffers();
+                }
+                return;
+            }
+            if (_readbackPending)
+            {
+                if (_captureId != capture.Id)
+                {
+                    InvalidateReadback();
+                    ReleaseBuffers();
+                }
+                return;
+            }
+            var camera = _rig.HeadCamera;
+            if (camera == null || !camera.isActiveAndEnabled)
+            {
+                _client.CancelMirrorCapture(capture.Id);
+                return;
+            }
+            EnsureBuffers((int)capture.Width, (int)capture.Height);
+            var target = _renderTexture;
             var previousTarget = camera.targetTexture;
+            _captureId = capture.Id;
+            var generation = _resourceGeneration;
             try
             {
-                camera.targetTexture = _renderTexture;
+                camera.targetTexture = target;
                 camera.Render();
                 _readbackPending = true;
-                var generation = _streamGeneration;
-                AsyncGPUReadback.Request(
-                    _renderTexture,
-                    0,
-                    TextureFormat.RGB24,
-                    request => OnReadbackComplete(request, generation)
-                );
+                AsyncGPUReadback.Request(target, 0, TextureFormat.RGB24,
+                    request => OnReadbackComplete(request, capture, generation, target));
+            }
+            catch
+            {
+                _readbackPending = false;
+                _captureId = 0;
+                _client.CancelMirrorCapture(capture.Id);
+                throw;
             }
             finally
             {
@@ -167,77 +172,89 @@ namespace XRLumina.Unity.Components.Features
         }
 
         /// <summary>
-        /// GPU 읽기 결과를 이미지로 인코딩해 등록된 소비자에게 전달한다.
+        /// GPU 픽셀을 하단 행부터 시작하는 버퍼로 전달하고 코어에서 JPEG 행 순서로 변환한다.
         /// </summary>
-        private void OnReadbackComplete(AsyncGPUReadbackRequest request, int generation)
+        private void OnReadbackComplete(AsyncGPUReadbackRequest request, MirrorCapture capture, int generation, RenderTexture target)
         {
-            if (generation != _streamGeneration)
-            {
-                return;
-            }
-            _readbackPending = false;
-            if (!_isStreaming || request.hasError || _client == null)
-            {
-                return;
-            }
-
-            NativeArray<byte> encoded = ImageConversion.EncodeNativeArrayToJPG(
-                request.GetData<byte>(),
-                GraphicsFormat.R8G8B8_UNorm,
-                (uint)_bufferWidth,
-                (uint)_bufferHeight,
-                0,
-                Mathf.Clamp(jpegQuality, 1, 100)
-            );
             try
             {
-                _client.SendMirrorFrame(encoded.ToArray());
+                if (generation != _resourceGeneration || !HasClient())
+                {
+                    return;
+                }
+                if (request.hasError)
+                {
+                    _client.CancelMirrorCapture(capture.Id);
+                    return;
+                }
+                var data = request.GetData<byte>();
+                if (_pixels == null || data.Length != _pixels.Length)
+                {
+                    _client.CancelMirrorCapture(capture.Id);
+                    return;
+                }
+                data.CopyTo(_pixels);
+                _client.SubmitMirrorPixels(capture.Id, _pixels, (int)capture.Width * 3,
+                    MirrorPixelFormat.Rgb24, true);
             }
             finally
             {
-                encoded.Dispose();
+                _captureId = 0;
+                _readbackPending = false;
+                if (target != _renderTexture)
+                {
+                    target.Release();
+                    Destroy(target);
+                }
             }
         }
 
         /// <summary>
-        /// 현재 해상도에 맞는 렌더링 및 인코딩 버퍼를 준비한다.
+        /// 코어가 요청한 해상도에 맞는 엔진 버퍼를 준비한다.
         /// </summary>
-        private void EnsureBuffers(int targetWidth, int targetHeight)
+        private void EnsureBuffers(int width, int height)
         {
-            if (_renderTexture != null &&
-                _bufferWidth == targetWidth && _bufferHeight == targetHeight)
+            if (_renderTexture != null && _renderTexture.width == width && _renderTexture.height == height)
             {
                 return;
             }
-
             ReleaseBuffers();
-            _bufferWidth = targetWidth;
-            _bufferHeight = targetHeight;
-            _renderTexture = new RenderTexture(targetWidth, targetHeight, 24, RenderTextureFormat.ARGB32);
+            _renderTexture = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
+            _pixels = new byte[width * height * 3];
         }
 
         /// <summary>
-        /// 생성된 렌더링 및 인코딩 버퍼를 해제한다.
+        /// 지연된 GPU 콜백이 현재 캡처에 접근하지 못하게 한다.
+        /// </summary>
+        private void InvalidateReadback()
+        {
+            if (_captureId != 0)
+            {
+                ++_resourceGeneration;
+                _captureId = 0;
+            }
+        }
+
+        /// <summary>
+        /// 읽는 중인 렌더 타깃은 콜백에서 해제하고 나머지 버퍼는 즉시 해제한다.
         /// </summary>
         private void ReleaseBuffers()
         {
-            if (_renderTexture != null)
+            if (_renderTexture != null && !_readbackPending)
             {
                 _renderTexture.Release();
-                UnityEngine.Object.Destroy(_renderTexture);
-                _renderTexture = null;
+                Destroy(_renderTexture);
             }
-            _bufferWidth = 0;
-            _bufferHeight = 0;
+            _renderTexture = null;
+            _pixels = null;
         }
 
         /// <summary>
-        /// 클라이언트에 연결된 활성 HMD 카메라를 캡처 대상으로 반환한다.
+        /// 소유 클라이언트가 아직 같은 코어 브리지를 사용하는지 확인한다.
         /// </summary>
-        private Camera ResolveCamera()
+        private bool HasClient()
         {
-            var camera = _rig != null ? _rig.HeadCamera : null;
-            return camera != null && camera.isActiveAndEnabled ? camera : null;
+            return _rig != null && _client != null && ReferenceEquals(_client, _rig.Client);
         }
     }
 }

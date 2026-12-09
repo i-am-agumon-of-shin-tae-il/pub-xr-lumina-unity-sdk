@@ -59,6 +59,14 @@ namespace XRLumina.Core.Contracts
         /// </summary>
         bool SendMesh(Mesh value);
         /// <summary>
+        /// 준비된 맵의 식별자와 이동 영역을 등록한다.
+        /// </summary>
+        bool SetMapReady(string mapId, string mapName, Mesh mesh);
+        /// <summary>
+        /// 현재 방문을 닫고 새 맵 준비를 기다린다.
+        /// </summary>
+        bool BeginMapTransition();
+        /// <summary>
         /// 시선 데이터 제출
         /// </summary>
         bool SendGaze(Gaze value);
@@ -66,6 +74,22 @@ namespace XRLumina.Core.Contracts
         /// 촬영 위치와 회전 제출
         /// </summary>
         bool SendCameraPose(CameraPose value);
+        /// <summary>
+        /// 미러링 설정을 공용 코어에 적용
+        /// </summary>
+        void ConfigureMirroring(MirroringOptions options);
+        /// <summary>
+        /// 코어가 현재 요청한 GPU 캡처 조회
+        /// </summary>
+        bool PollMirrorCapture(out MirrorCapture capture);
+        /// <summary>
+        /// 원본 픽셀을 코어의 JPEG 인코딩과 전송에 제출
+        /// </summary>
+        bool SubmitMirrorPixels(ulong captureId, byte[] pixels, int rowStride, MirrorPixelFormat format, bool bottomUp);
+        /// <summary>
+        /// 실패하거나 해제된 GPU 캡처 취소
+        /// </summary>
+        void CancelMirrorCapture(ulong captureId);
         /// <summary>
         /// JPEG 미러링 이미지 제출
         /// </summary>

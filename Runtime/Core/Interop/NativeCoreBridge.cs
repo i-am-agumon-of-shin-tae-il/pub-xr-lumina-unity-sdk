@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using XRLumina.Core.API;
 using XRLumina.Core.Contracts;
 using XRLumina.Core.Models;
+using XRLumina.Unity.Configuration;
 
 namespace XRLumina.Core.Interop
 {
@@ -26,7 +27,7 @@ namespace XRLumina.Core.Interop
         /// <summary>
         /// 엔진 설정을 복사한 네이티브 클라이언트 생성
         /// </summary>
-        internal NativeCoreBridge(XRLuminaClientOptions options, IXRLuminaCallbacks callbacks)
+        internal NativeCoreBridge(XRLuminaClientOptionsAsset options, IXRLuminaCallbacks callbacks)
         {
             var native = NativeDataMarshaller.CreateOptions(options);
             _callbacks = new NativeCallbackAdapter(callbacks, () => _native, () => !_disposeRequested);
@@ -140,6 +141,39 @@ namespace XRLumina.Core.Interop
             return NativeDataMarshaller.SendMesh(_native, value);
         }
         /// <summary>
+        /// 현재 맵의 메시 배열을 공용 코어에 복사한다.
+        /// </summary>
+        public bool SetMapReady(string mapId, string mapName, Mesh mesh)
+        {
+            VerifyAccess();
+            var vertices = mesh.Vertices.ToArray();
+            var indices = mesh.Indices.ToArray();
+            try
+            {
+                return NativeMethods.Check(NativeMethods.SetMapReady(_native, mapId, mapName,
+                    vertices, (UIntPtr)vertices.Length, indices, (UIntPtr)indices.Length));
+            }
+            catch (EntryPointNotFoundException)
+            {
+                return false;
+            }
+        }
+        /// <summary>
+        /// 공간 기록을 현재 방문에서 마감한다.
+        /// </summary>
+        public bool BeginMapTransition()
+        {
+            VerifyAccess();
+            try
+            {
+                return NativeMethods.Check(NativeMethods.BeginMapTransition(_native));
+            }
+            catch (EntryPointNotFoundException)
+            {
+                return false;
+            }
+        }
+        /// <summary>
         /// 시선 좌표를 호출 동안 고정한 네이티브 전송
         /// </summary>
         public bool SendGaze(Gaze value)
@@ -154,6 +188,55 @@ namespace XRLumina.Core.Interop
         {
             VerifyAccess();
             return NativeDataMarshaller.SendCameraPose(_native, value);
+        }
+        /// <summary>
+        /// 엔진 설정을 공용 코어의 미러링 설정으로 복사
+        /// </summary>
+        public void ConfigureMirroring(MirroringOptions options)
+        {
+            VerifyAccess();
+            var native = new NativeDto.MirroringOptions
+            {
+                Enabled = options.Enabled ? 1u : 0u,
+                Width = (uint)Math.Max(1, options.Width),
+                Height = (uint)Math.Max(1, options.Height),
+                FramesPerSecond = (uint)Math.Max(1, options.FramesPerSecond),
+                JpegQuality = (uint)Math.Max(1, options.JpegQuality),
+            };
+            NativeMethods.Check(NativeMethods.ConfigureMirroring(_native, ref native));
+        }
+        /// <summary>
+        /// 코어 주기에 따라 발급된 GPU 캡처 요청 조회
+        /// </summary>
+        public bool PollMirrorCapture(out MirrorCapture capture)
+        {
+            VerifyAccess();
+            return NativeMethods.Check(NativeMethods.PollMirrorCapture(_native, out capture));
+        }
+        /// <summary>
+        /// 원본 픽셀의 수명을 네이티브 복사 반환까지 유지
+        /// </summary>
+        public bool SubmitMirrorPixels(ulong captureId, byte[] pixels, int rowStride, MirrorPixelFormat format, bool bottomUp)
+        {
+            VerifyAccess();
+            if (pixels == null)
+            {
+                throw new ArgumentNullException(nameof(pixels));
+            }
+            if (rowStride < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(rowStride));
+            }
+            return NativeMethods.Check(NativeMethods.SubmitMirrorPixels(_native, captureId, pixels,
+                (UIntPtr)pixels.Length, (UIntPtr)rowStride, (uint)format, bottomUp ? 1u : 0u));
+        }
+        /// <summary>
+        /// GPU 캡처 실패 또는 엔진 자원 해제 통보
+        /// </summary>
+        public void CancelMirrorCapture(ulong captureId)
+        {
+            VerifyAccess();
+            NativeMethods.Check(NativeMethods.CancelMirrorCapture(_native, captureId));
         }
         /// <summary>
         /// 미러링 이미지의 네이티브 전송

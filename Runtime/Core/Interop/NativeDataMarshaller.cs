@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 
 using XRLumina.Core.API;
 using XRLumina.Core.Models;
+using XRLumina.Unity.Configuration;
 
 namespace XRLumina.Core.Interop
 {
@@ -15,7 +16,7 @@ namespace XRLumina.Core.Interop
         /// <summary>
         /// 생성 설정 검증과 C ABI 설정 자료형 변환
         /// </summary>
-        internal static NativeDto.Options CreateOptions(XRLuminaClientOptions options)
+        internal static NativeDto.Options CreateOptions(XRLuminaClientOptionsAsset options)
         {
             if (options == null)
             {

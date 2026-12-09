@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 04102af4e3cb47289ecadae96c0f776d, type: 3}
+  m_Name: XRLuminaSampleCaptureSettings
+  m_EditorClassIdentifier: XRLumina.Core::XRLumina.Unity.Configuration.XRLuminaCaptureSettings
+  stationaryDurationSeconds: 3
+  stationaryMovementThreshold: 0.15
+  yawWindowSeconds: 5
+  yawRequiredReversals: 3
+  yawMinimumSwingDegrees: 30
+  interactionWindowSeconds: 5
+  interactionRequiredCount: 3
+  gazeStationaryDurationMs: 1000
+  gazeMovementThresholdMeters: 0.05

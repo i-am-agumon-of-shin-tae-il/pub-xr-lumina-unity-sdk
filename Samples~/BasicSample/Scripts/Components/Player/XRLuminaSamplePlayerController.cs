@@ -1,8 +1,12 @@
-using UnityEngine;
+using System.Collections.Generic;
+
+using UnityEngine.EventSystems;
 using UnityEngine.XR;
+using UnityEngine;
 
 using XRLumina.Sample.Components.Targets;
 using XRLumina.Sample.Components.UI;
+using XRLumina.Unity.Components.Client;
 
 using Keyboard = UnityEngine.InputSystem.Keyboard;
 using Mouse = UnityEngine.InputSystem.Mouse;
@@ -22,13 +26,14 @@ namespace XRLumina.Sample.Components.Player
         [SerializeField] private float vrTurnSpeed = 75f;
         [SerializeField] private float respawnHeight = -2f;
         [SerializeField] private float interactionDistance = 6f;
+        [SerializeField] private XRLuminaSampleScenePortal scenePortal;
 
         [SerializeField] private float mobileLookSpeed = 110f;
         [SerializeField] private bool enableMobileControls = true;
 
         [SerializeField] private XRLuminaSampleMobileControls _mobileControls;
         private bool _mobileActive;
-        private readonly System.Collections.Generic.List<UnityEngine.EventSystems.RaycastResult> _uiHits = new();
+        private readonly List<RaycastResult> _uiHits = new();
         private CharacterController _characterController;
         private float _pitch;
         private float _verticalVelocity;
@@ -36,6 +41,7 @@ namespace XRLumina.Sample.Components.Player
         private bool _cursorCaptured;
         private bool _cursorInitialized;
         private bool _wasVrInteractPressed;
+        private int _arrivalFrame = -1;
         private Vector3 _spawnPosition;
         private Vector3 _initialControllerCenter;
 
@@ -47,10 +53,32 @@ namespace XRLumina.Sample.Components.Player
             _characterController = GetComponent<CharacterController>();
             _initialControllerCenter = _characterController.center;
             _spawnPosition = transform.position;
+            if (scenePortal != null && scenePortal.TryConsumeArrival(out var arrivalPosition))
+            {
+                bool controllerEnabled = _characterController.enabled;
+                _characterController.enabled = false;
+                transform.position = arrivalPosition;
+                _characterController.enabled = controllerEnabled;
+                _wasVrInteractPressed = true;
+                _arrivalFrame = Time.frameCount;
+            }
             _mobileControls?.SetInteractionHandler(InteractFromScreenButton);
             if (playerCamera == null)
             {
                 playerCamera = Camera.main;
+            }
+        }
+
+        /// <summary>
+        /// 씬 전환 후 새 플레이어를 계속 실행 중인 SDK 클라이언트에 연결한다.
+        /// </summary>
+        private void Start()
+        {
+            var client = XRLuminaClientController.Instance;
+            if (client != null && playerCamera != null)
+            {
+                client.SetHead(playerCamera.transform);
+                client.SetBody(transform);
             }
         }
 
@@ -301,13 +329,13 @@ namespace XRLumina.Sample.Components.Player
         /// </summary>
         private bool IsMouseOverUi()
         {
-            var eventSystem = UnityEngine.EventSystems.EventSystem.current;
+            var eventSystem = EventSystem.current;
             Mouse mouse = Mouse.current;
             if (eventSystem == null || mouse == null)
             {
                 return false;
             }
-            var pointer = new UnityEngine.EventSystems.PointerEventData(eventSystem)
+            var pointer = new PointerEventData(eventSystem)
             {
                 position = mouse.position.ReadValue(),
             };
@@ -433,17 +461,32 @@ namespace XRLumina.Sample.Components.Player
         /// </summary>
         private void TryInteractWithTarget()
         {
+            if (Time.frameCount == _arrivalFrame)
+            {
+                return;
+            }
+            if (scenePortal != null && scenePortal.Overlaps(_characterController))
+            {
+                scenePortal.Interact();
+                return;
+            }
             if (playerCamera == null)
             {
                 return;
             }
 
             Ray ray = new Ray(playerCamera.transform.position, playerCamera.transform.forward);
-            if (!Physics.Raycast(ray, out RaycastHit hit, interactionDistance))
+            if (!Physics.Raycast(ray, out RaycastHit hit, interactionDistance, Physics.DefaultRaycastLayers,
+                    QueryTriggerInteraction.Collide))
             {
                 return;
             }
 
+            if (hit.collider.TryGetComponent<XRLuminaSampleScenePortal>(out var portal))
+            {
+                portal.Interact();
+                return;
+            }
             hit.collider.GetComponent<XRLuminaSampleContactAction>()?.Invoke();
             XRLuminaSampleInteractionTarget target = hit.collider.GetComponent<XRLuminaSampleInteractionTarget>();
             target?.Interact();

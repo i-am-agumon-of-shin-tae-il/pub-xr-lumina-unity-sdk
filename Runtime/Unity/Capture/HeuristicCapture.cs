@@ -1,15 +1,17 @@
-using System;
-using System.Collections;
 using System.Collections.Generic;
+using System.Collections;
+using System;
 
-using UnityEngine;
 using UnityEngine.XR;
+using UnityEngine;
 
+using XRLumina.Core.API;
 using XRLumina.Core.Contracts;
 using XRLumina.Unity.Components.Client;
 using XRLumina.Unity.Contracts;
 
 using HeuristicScreenshotTrigger = XRLumina.Core.Models.HeuristicScreenshotTrigger;
+using Object = UnityEngine.Object;
 using Wire = XRLumina.Core.Models;
 
 namespace XRLumina.Unity.Capture
@@ -18,7 +20,7 @@ namespace XRLumina.Unity.Capture
     {
         private readonly IXRLuminaTriggers _client;
         private IXRLuminaHeuristicCapturePolicy _policy;
-        private readonly System.Func<Camera> _resolveCamera;
+        private readonly Func<Camera> _resolveCamera;
         private readonly Func<Transform> _resolveHead;
         private readonly LayerMask _interactionLayerMask;
         private readonly float _interactionMaxDistance;
@@ -33,7 +35,7 @@ namespace XRLumina.Unity.Capture
         /// </summary>
         internal HeuristicCapture(
             IXRLuminaTriggers client,
-            System.Func<Camera> resolveCamera,
+            Func<Camera> resolveCamera,
             Func<Transform> resolveHead,
             IXRLuminaHeuristicCapturePolicy policy,
             LayerMask interactionLayerMask,
@@ -229,7 +231,7 @@ namespace XRLumina.Unity.Capture
                 RenderTexture.ReleaseTemporary(target);
                 if (texture != null)
                 {
-                    UnityEngine.Object.Destroy(texture);
+                    Object.Destroy(texture);
                 }
             }
         }
@@ -240,7 +242,7 @@ namespace XRLumina.Unity.Capture
         private void SendCapture(HeuristicScreenshotTrigger trigger, byte[] bytes)
         {
             var fileName = $"{_captureIndex++:D3}-{trigger.Type}-{trigger.CapturedAt:F3}.png";
-            XRLumina.Core.API.XRLuminaClient.RequireSubmitted(_client.SendScreenshot(fileName, trigger, bytes));
+            XRLuminaClient.RequireSubmitted(_client.SendScreenshot(fileName, trigger, bytes));
         }
 
         /// <summary>

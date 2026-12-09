@@ -1,0 +1,6 @@
+{
+  "name": "XRLumina.VisionOS.Editor",
+  "rootNamespace": "XRLumina.Editor",
+  "includePlatforms": ["Editor"],
+  "defineConstraints": ["UNITY_VISIONOS"]
+}
